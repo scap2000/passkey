@@ -1,0 +1,85 @@
+diff --git a/src/fs/phy.h b/src/fs/phy.h
+index dc0f839..a7d2fdf 100644
+--- a/src/fs/phy.h
++++ b/src/fs/phy.h
+@@ -59,9 +59,7 @@
+ #define PHY_LED_DRIVER_PICO     0x1
+ #define PHY_LED_DRIVER_PIMORONI 0x2
+ #define PHY_LED_DRIVER_WS2812   0x3
+-#ifdef CYW43_WL_GPIO_LED_PIN
+ #define PHY_LED_DRIVER_CYW43    0x4
+-#endif
+ #ifdef ESP_PLATFORM
+ #define PHY_LED_DRIVER_NEOPIXEL  0x5
+ #endif
+diff --git a/src/led/led.h b/src/led/led.h
+index 220ebd5..343050b 100644
+--- a/src/led/led.h
++++ b/src/led/led.h
+@@ -53,8 +53,9 @@ enum {
+ enum  {
+     MODE_NOT_MOUNTED = (MAX_BTNESS << LED_BTNESS_SHIFT) | (LED_COLOR_RED << LED_COLOR_SHIFT) | (500 << LED_ON_SHIFT) | (500 << LED_OFF_SHIFT),
+     MODE_MOUNTED     = (MAX_BTNESS << LED_BTNESS_SHIFT) | (LED_COLOR_GREEN << LED_COLOR_SHIFT) | (500 << LED_ON_SHIFT) | (500 << LED_OFF_SHIFT),
++    MODE_PIN_OPEN    = (MAX_BTNESS << LED_BTNESS_SHIFT) | (LED_COLOR_BLUE << LED_COLOR_SHIFT) | LED_ON_NO_BLINK,
+     MODE_SUSPENDED   = (MAX_BTNESS << LED_BTNESS_SHIFT) | (LED_COLOR_BLUE << LED_COLOR_SHIFT) | (1000 << LED_ON_SHIFT) | (2000 << LED_OFF_SHIFT),
+-    MODE_PROCESSING  = (MAX_BTNESS << LED_BTNESS_SHIFT) | (LED_COLOR_GREEN << LED_COLOR_SHIFT) | (50 << LED_ON_SHIFT) | (50 << LED_OFF_SHIFT),
++    MODE_PROCESSING  = (MAX_BTNESS << LED_BTNESS_SHIFT) | (LED_COLOR_MAGENTA << LED_COLOR_SHIFT) | (50 << LED_ON_SHIFT) | (50 << LED_OFF_SHIFT),
+     MODE_BUTTON      = (MAX_BTNESS << LED_BTNESS_SHIFT) | (LED_COLOR_YELLOW << LED_COLOR_SHIFT) | (1000 << LED_ON_SHIFT) | (100 << LED_OFF_SHIFT),
+ 
+     MODE_ALWAYS_ON   = UINT32_MAX,
+diff --git a/src/led/led_cyw43.c b/src/led/led_cyw43.c
+index 087ae85..d3b3a28 100644
+--- a/src/led/led_cyw43.c
++++ b/src/led/led_cyw43.c
+@@ -30,16 +30,29 @@ void led_driver_color_cyw43(uint8_t color, uint32_t led_brightness, float progre
+ 
+ void led_driver_init_cyw43(void) {
+     cyw43_arch_init();
++#ifdef PASSKEY_RGB_GPIO
++    const uint8_t pins[] = {16, 17, 18};
++    for (size_t i = 0; i < 3; ++i) {
++        gpio_init(pins[i]);
++        gpio_set_dir(pins[i], GPIO_OUT);
++        gpio_put(pins[i], 0);
++    }
++#endif
+ }
+ 
+ void led_driver_color_cyw43(uint8_t color, uint32_t led_brightness, float progress) {
+     (void)led_brightness;
+-    (void)color;
+     uint8_t gpio = CYW43_WL_GPIO_LED_PIN;
+     if (phy_data.led_gpio_present) {
+         gpio = phy_data.led_gpio;
+     }
+-    cyw43_arch_gpio_put(gpio, progress >= 0.5);
++#ifdef PASSKEY_RGB_GPIO
++    const bool on = progress >= 0.5 && led_brightness != 0;
++    gpio_put(16, on && (color == LED_COLOR_RED || color == LED_COLOR_YELLOW || color == LED_COLOR_MAGENTA || color == LED_COLOR_WHITE));
++    gpio_put(17, on && (color == LED_COLOR_GREEN || color == LED_COLOR_YELLOW || color == LED_COLOR_CYAN || color == LED_COLOR_WHITE));
++    gpio_put(18, on && (color == LED_COLOR_BLUE || color == LED_COLOR_MAGENTA || color == LED_COLOR_CYAN || color == LED_COLOR_WHITE));
++#endif
++    cyw43_arch_gpio_put(gpio, progress >= 0.5 && color != LED_COLOR_OFF);
+ }
+ 
+ led_driver_t led_driver_cyw43 = {
+diff --git a/src/main.c b/src/main.c
+index 7a910ac..c26650e 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -106,6 +106,7 @@ WEAK int picokey_init(void) {
+ }
+ 
+ void execute_tasks(void);
++WEAK void picokey_loop_tick(void) {}
+ void execute_tasks(void) {
+ #if !defined(ENABLE_EMULATION) && !defined(ESP_PLATFORM)
+     tud_task(); // tinyusb device task
+@@ -117,6 +118,7 @@ void execute_tasks(void) {
+     rest_task();
+ #endif
+     usb_task();
++    picokey_loop_tick();
+     led_blinking_task();
+ #ifdef ENABLE_LVGL_UI
+     platform_ui_task();

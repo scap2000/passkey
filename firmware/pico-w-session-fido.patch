@@ -1,0 +1,81 @@
+diff --git a/src/fido/cbor_client_pin.c b/src/fido/cbor_client_pin.c
+index 420c089..590321b 100644
+--- a/src/fido/cbor_client_pin.c
++++ b/src/fido/cbor_client_pin.c
+@@ -121,6 +121,16 @@ static void stopUsingPinUvAuthToken(void) {
+     }
+ }
+ 
++void pin_session_tick(void) {
++    if (pin_session_open && (uint32_t)(board_millis() - pin_session_started_ms) >= 600000U) {
++        pin_session_open = false;
++        keydev_unlocked = false;
++        mbedtls_platform_zeroize(session_pin, sizeof(session_pin));
++        stopUsingPinUvAuthToken();
++        led_set_mode(MODE_MOUNTED);
++    }
++}
++
+ bool getUserPresentFlagValue(void) {
+     if (paut.in_use != true) {
+         paut.user_present = false;
+@@ -296,6 +306,7 @@ static int initialize(void) {
+ }
+ 
+ void pin_uv_auth_token_tick(void) {
++    pin_session_tick();
+     uint32_t now = board_millis();
+     if (usage_timer == 0) {
+         return;
+@@ -904,6 +915,9 @@ int cbor_client_pin(const uint8_t *data, size_t len) {
+         CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x02));
+         CBOR_CHECK(cbor_encode_byte_string(&mapEncoder, pinUvAuthToken_enc, 32 + poff));
+         needs_power_cycle = false;
++        pin_session_started_ms = board_millis();
++        pin_session_open = true;
++        led_set_mode(MODE_PIN_OPEN);
+     }
+     else {
+         CBOR_ERROR(CTAP2_ERR_INVALID_SUBCOMMAND);
+diff --git a/src/fido/fido.c b/src/fido/fido.c
+index 375938f..605dd19 100644
+--- a/src/fido/fido.c
++++ b/src/fido/fido.c
+@@ -53,6 +53,16 @@ persistentPinUvAuthToken_t ppaut = { 0 };
+ uint8_t keydev_dec[32];
+ bool has_keydev_dec = false;
+ bool keydev_unlocked = false;
++volatile bool pin_session_open = false;
++volatile uint32_t pin_session_started_ms = 0;
++
++void picokey_loop_tick(void) {
++    // Visual deadline only. The CTAP thread revokes the session before processing
++    // its next command, avoiding cross-core changes to cryptographic state.
++    if (pin_session_open && (uint32_t)(board_millis() - pin_session_started_ms) >= 600000U) {
++        led_set_mode(MODE_MOUNTED);
++    }
++}
+ uint8_t session_pin[32] = { 0 };
+ 
+ const uint8_t fido_aid[] = {
+@@ -520,6 +530,7 @@ extern bool needs_power_cycle;
+ void init_fido(void) {
+     fido_object_authorization_session_invalidate();
+     keydev_unlocked = false;
++    pin_session_open = false;
+     scan_all();
+     credential_migrate_rp_secure();
+ #ifdef ENABLE_OTP_APP
+diff --git a/src/fido/fido.h b/src/fido/fido.h
+index 8bd0efb..b7fcc8d 100644
+--- a/src/fido/fido.h
++++ b/src/fido/fido.h
+@@ -163,6 +163,8 @@ extern int verify_hmac_secret(uint8_t protocol, const uint8_t *key, const uint8_
+ 
+ extern uint8_t session_pin[32];
+ extern bool keydev_unlocked;
++extern volatile bool pin_session_open;
++extern volatile uint32_t pin_session_started_ms;
+ extern uint8_t certdev_sha256[32];
+ 
+ typedef enum {
