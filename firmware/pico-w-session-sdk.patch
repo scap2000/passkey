@@ -84,3 +84,16 @@ index 7a910ac..f143699 100644
      led_blinking_task();
  #ifdef ENABLE_LVGL_UI
      platform_ui_task();
+diff --git a/src/usb/usb_descriptors.c b/src/usb/usb_descriptors.c
+index 4282295..11aec9d 100644
+--- a/src/usb/usb_descriptors.c
++++ b/src/usb/usb_descriptors.c
+@@ -348,7 +348,7 @@ char *string_desc_itf[5] = {0};
+ char const *string_desc_arr [] = {
+     (const char[]) { 0x09, 0x04 }, // 0: is supported language is English (0x0409)
+     "Pol Henarejos",                     // 1: Manufacturer
+-    "Pico Key",                       // 2: Product
++    "Unbroken Passkey",              // 2: Product
+     "11223344",                      // 3: Serials, should use chip ID
+     "Config",               // 4: Vendor Interface
+     "MAC"                   // 5: MAC address string, handled separately

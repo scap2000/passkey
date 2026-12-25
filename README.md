@@ -93,7 +93,7 @@ El RP2040 no tiene la protección física de claves de un autenticador comercial
 
 ## Variante experimental: indicador de sesión de PIN (sin flashear)
 
-Se compiló una variante para `pico_w` desde el mismo tag v8.0. Está en [`firmware/pico_fido_pico_w_session_v8.0.uf2`](firmware/pico_fido_pico_w_session_v8.0.uf2), SHA-256 `2742e548e8a63850183c3e38c73309ee38ee3e6447345de9cd91e980fba74246`. `picotool info` confirma familia `rp2040` y nombre `pico_fido`; CMake compiló al 100 %. **No fue flasheada ni probada con la Pico real**: el entorno actual no expone el USB (`lsusb: unable to initialize libusb: -99`). El firmware anterior sigue siendo la versión comprobada en Firefox y Brave.
+Se compiló una variante para `pico_w` desde el mismo tag v8.0. Está en [`firmware/pico_fido_pico_w_session_v8.0.uf2`](firmware/pico_fido_pico_w_session_v8.0.uf2), SHA-256 `58609a307a841311b56d2809c7569e0c91b9c0b99d708c6cf419b9db0b732423`. `picotool info` confirma familia `rp2040` y nombre interno `pico_fido`; CMake compiló al 100 %. El nombre USB de producto de esta compilación es **Unbroken Passkey**. El primer UF2 de esta variante (antes del cambio de nombre) se flasheó en la Pico serie `E0C9125B0D9B`: Linux detectó `2e8a:10fe`, `python-fido2` encontró un FIDO HID y CTAP2 respondió con `clientPin: true`. El UF2 con el nombre nuevo aún espera flasheo y prueba física. En esta sesión el acceso USB requirió ejecutar los comandos de diagnóstico y copia fuera del sandbox.
 
 La variante indica verde intermitente al estar cerrada, azul fijo durante diez minutos desde la última verificación correcta del PIN, magenta rápido mientras procesa y amarillo al esperar BOOTSEL. El estado de sesión vuelve a cerrado al vencer los diez minutos y se pierde al desconectar. La presencia física con BOOTSEL sigue requerida. El LED integrado de la Pico W es de un solo color: los colores solo se verán con un LED RGB externo; sin él se verán los distintos patrones de encendido.
 
@@ -114,4 +114,4 @@ cmake --build /tmp/build-pico-w-session -j 4
 picotool info /tmp/build-pico-w-session/pico_fido.uf2
 ```
 
-**Antes de flashear:** hacé un nuevo respaldo cifrado de los 2 MiB de flash de esta Pico, especialmente si ya registraste cuentas reales. El respaldo viejo corresponde al firmware de teclado y no contiene las credenciales FIDO actuales. No uses la segunda Pico. Tras confirmar el respaldo y la identidad de la placa, se puede entrar en BOOTSEL y copiar el UF2; esa operación queda pendiente de autorización y prueba física.
+**Antes de repetir el flasheo:** si registraste cuentas reales, hacé un respaldo cifrado nuevo de los 2 MiB de flash. El respaldo viejo corresponde al firmware de teclado y no contiene las credenciales FIDO actuales. El usuario autorizó sobrescribir los datos de prueba de la Pico serie `E0C9125B0D9B`; no uses la segunda Pico.
