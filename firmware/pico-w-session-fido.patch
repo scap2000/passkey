@@ -35,7 +35,7 @@ index 0a0a48c..e7aa2c1 100644
              DEBUG_DATA(res_APDU, res_APDU_size);
          }
 diff --git a/src/fido/cbor_client_pin.c b/src/fido/cbor_client_pin.c
-index 420c089..c586df8 100644
+index 420c089..7704061 100644
 --- a/src/fido/cbor_client_pin.c
 +++ b/src/fido/cbor_client_pin.c
 @@ -34,6 +34,7 @@
@@ -71,7 +71,56 @@ index 420c089..c586df8 100644
      uint32_t now = board_millis();
      if (usage_timer == 0) {
          return;
-@@ -904,6 +916,9 @@ int cbor_client_pin(const uint8_t *data, size_t len) {
+@@ -743,6 +755,48 @@ int cbor_client_pin(const uint8_t *data, size_t len) {
+         needs_power_cycle = false;
+         goto err; // No return
+     }
++    else if (subcommand == 0x06) { // getPinUvAuthTokenUsingUvWithPermissions
++        // A successful PIN unlock is this board's only user verification method.
++        // The fixed session deadline is checked by pin_uv_auth_token_tick()
++        // before this command is dispatched. Issuing a token never extends it.
++        if (!pin_session_open || !keydev_unlocked || !file_has_data(ef_pin)) {
++            CBOR_ERROR(CTAP2_ERR_PUAT_REQUIRED);
++        }
++        if (kax.present == false || kay.present == false || alg == 0 || permissions == 0) {
++            CBOR_ERROR(CTAP2_ERR_MISSING_PARAMETER);
++        }
++        if (permissions & ~(CTAP_PERMISSION_MC | CTAP_PERMISSION_GA)) {
++            CBOR_ERROR(CTAP2_ERR_UNAUTHORIZED_PERMISSION);
++        }
++        if (mbedtls_mpi_read_binary(&hkey.ctx.mbed_ecdh.Qp.X, kax.data, kax.len) != 0 ||
++            mbedtls_mpi_read_binary(&hkey.ctx.mbed_ecdh.Qp.Y, kay.data, kay.len) != 0) {
++            CBOR_ERROR(CTAP1_ERR_INVALID_PARAMETER);
++        }
++        uint8_t sharedSecret[64];
++        int ret = ecdh((uint8_t)pinUvAuthProtocol, &hkey.ctx.mbed_ecdh.Qp, sharedSecret);
++        if (ret != 0) {
++            mbedtls_platform_zeroize(sharedSecret, sizeof(sharedSecret));
++            CBOR_ERROR(CTAP1_ERR_INVALID_PARAMETER);
++        }
++        resetPinUvAuthToken();
++        beginUsingPinUvAuthToken(false);
++        paut.permissions = (uint8_t)permissions;
++        if (rpId.present == true) {
++            mbedtls_sha256((uint8_t *)rpId.data, rpId.len, paut.rp_id_hash, 0);
++            paut.has_rp_id = true;
++        }
++        else {
++            paut.has_rp_id = false;
++        }
++        uint8_t pinUvAuthToken_enc[32 + IV_SIZE];
++        encrypt((uint8_t)pinUvAuthProtocol, sharedSecret, paut.data, 32, pinUvAuthToken_enc);
++        mbedtls_platform_zeroize(sharedSecret, sizeof(sharedSecret));
++        CBOR_CHECK(cbor_encoder_create_map(&encoder, &mapEncoder, 1));
++        CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x02));
++        CBOR_CHECK(cbor_encode_byte_string(&mapEncoder, pinUvAuthToken_enc,
++                                           32 + ((uint8_t)pinUvAuthProtocol - 1) * IV_SIZE));
++        mbedtls_platform_zeroize(pinUvAuthToken_enc, sizeof(pinUvAuthToken_enc));
++    }
+     else if (subcommand == 0x9 || subcommand == 0x5) { //getPinUvAuthTokenUsingPinWithPermissions
+         if (kax.present == false || kay.present == false || pinUvAuthProtocol == 0 || alg == 0 ||
+             pinHashEnc.present == false) {
+@@ -904,6 +958,9 @@ int cbor_client_pin(const uint8_t *data, size_t len) {
          CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x02));
          CBOR_CHECK(cbor_encode_byte_string(&mapEncoder, pinUvAuthToken_enc, 32 + poff));
          needs_power_cycle = false;
