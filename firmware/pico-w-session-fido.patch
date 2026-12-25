@@ -81,6 +81,74 @@ index 420c089..c586df8 100644
      }
      else {
          CBOR_ERROR(CTAP2_ERR_INVALID_SUBCOMMAND);
+diff --git a/src/fido/cbor_get_assertion.c b/src/fido/cbor_get_assertion.c
+index 2a01dfd..fd635de 100644
+--- a/src/fido/cbor_get_assertion.c
++++ b/src/fido/cbor_get_assertion.c
+@@ -259,7 +259,7 @@ int cbor_get_assertion(const uint8_t *data, size_t len, bool next) {
+             }
+         }
+         if (options.present) {
+-            if (options.uv == ptrue) { //4.3
++            if (options.uv == ptrue && (!pin_session_open || pinUvAuthParam.present)) { //4.3
+                 CBOR_ERROR(CTAP2_ERR_INVALID_OPTION);
+             }
+             if (options.uv == NULL || pinUvAuthParam.present == true) {
+@@ -305,6 +305,9 @@ int cbor_get_assertion(const uint8_t *data, size_t len, bool next) {
+             flags |= FIDO2_AUT_FLAG_UV;
+             // Check pinUvAuthToken permissions. See 6.2.2.4
+         }
++        else if (options.uv == ptrue && pin_session_open) {
++            flags |= FIDO2_AUT_FLAG_UV;
++        }
+         if (extensions.present == true && extensions.hmac_secret == ptrue) {
+             if (kax.present == false || kay.present == false || crv == 0 || alg == 0 ||
+                 salt_enc.present == false || salt_auth.present == false) {
+diff --git a/src/fido/cbor_get_info.c b/src/fido/cbor_get_info.c
+index 5410143..55a9a52 100644
+--- a/src/fido/cbor_get_info.c
++++ b/src/fido/cbor_get_info.c
+@@ -122,7 +122,7 @@ int cbor_get_info(void) {
+     CBOR_CHECK(cbor_encode_byte_string(&mapEncoder, aaguid, sizeof(aaguid)));
+ 
+     CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x04));
+-    CBOR_CHECK(cbor_encoder_create_map(&mapEncoder, &arrayEncoder, enterprise_profile ? 11 : 10));
++    CBOR_CHECK(cbor_encoder_create_map(&mapEncoder, &arrayEncoder, enterprise_profile ? 12 : 11));
+     if (enterprise_profile) {
+         CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "ep"));
+         CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, true));
+@@ -131,6 +131,8 @@ int cbor_get_info(void) {
+     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, !(get_opts() & FIDO2_OPT_NORK)));
+     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "alwaysUv"));
+     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, alwaysUv));
++    CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "uv"));
++    CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, pin_session_open));
+     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "credMgmt"));
+     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, true));
+     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "authnrCfg"));
+diff --git a/src/fido/cbor_make_credential.c b/src/fido/cbor_make_credential.c
+index 5875af7..38b4c9f 100644
+--- a/src/fido/cbor_make_credential.c
++++ b/src/fido/cbor_make_credential.c
+@@ -373,7 +373,7 @@ int cbor_make_credential(const uint8_t *data, size_t len) {
+     }
+ 
+     if (options.present) {
+-        if (options.uv == ptrue) { //5.3
++        if (options.uv == ptrue && (!pin_session_open || pinUvAuthParam.present)) { //5.3
+             CBOR_ERROR(CTAP2_ERR_INVALID_OPTION);
+         }
+         if (options.rk != NULL) {
+@@ -408,6 +408,9 @@ int cbor_make_credential(const uint8_t *data, size_t len) {
+     if (has_credprot == true && (extensions.credProtect < CRED_PROT_UV_OPTIONAL || extensions.credProtect > CRED_PROT_UV_REQUIRED)) {
+         CBOR_ERROR(CTAP2_ERR_INVALID_OPTION);
+     }
++    if (options.uv == ptrue && pin_session_open) {
++        flags |= FIDO2_AUT_FLAG_UV;
++    }
+     if (!((get_opts() & FIDO2_OPT_MCUV_NOTRQD) && options.rk != ptrue && options.uv != ptrue && pinUvAuthParam.present == false)) { //10.1
+         if (pinUvAuthParam.present == true) { //11.1
+             int ret = verify((uint8_t)pinUvAuthProtocol, paut.data, clientDataHash.data, (uint16_t)clientDataHash.len, pinUvAuthParam.data);
 diff --git a/src/fido/fido.c b/src/fido/fido.c
 index 375938f..f3426bc 100644
 --- a/src/fido/fido.c
