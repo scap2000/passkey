@@ -105,10 +105,10 @@ index 2a01dfd..fd635de 100644
              if (kax.present == false || kay.present == false || crv == 0 || alg == 0 ||
                  salt_enc.present == false || salt_auth.present == false) {
 diff --git a/src/fido/cbor_get_info.c b/src/fido/cbor_get_info.c
-index 5410143..55a9a52 100644
+index 5410143..64b4303 100644
 --- a/src/fido/cbor_get_info.c
 +++ b/src/fido/cbor_get_info.c
-@@ -122,7 +122,7 @@ int cbor_get_info(void) {
+@@ -122,13 +122,15 @@ int cbor_get_info(void) {
      CBOR_CHECK(cbor_encode_byte_string(&mapEncoder, aaguid, sizeof(aaguid)));
  
      CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x04));
@@ -117,15 +117,14 @@ index 5410143..55a9a52 100644
      if (enterprise_profile) {
          CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "ep"));
          CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, true));
-@@ -131,6 +131,8 @@ int cbor_get_info(void) {
+     }
+     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "rk"));
      CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, !(get_opts() & FIDO2_OPT_NORK)));
-     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "alwaysUv"));
-     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, alwaysUv));
 +    CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "uv"));
 +    CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, pin_session_open));
+     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "alwaysUv"));
+     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, alwaysUv));
      CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "credMgmt"));
-     CBOR_CHECK(cbor_encode_boolean(&arrayEncoder, true));
-     CBOR_CHECK(cbor_encode_text_stringz(&arrayEncoder, "authnrCfg"));
 diff --git a/src/fido/cbor_make_credential.c b/src/fido/cbor_make_credential.c
 index 5875af7..38b4c9f 100644
 --- a/src/fido/cbor_make_credential.c
