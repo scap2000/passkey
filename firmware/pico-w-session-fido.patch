@@ -149,7 +149,7 @@ index 5875af7..38b4c9f 100644
          if (pinUvAuthParam.present == true) { //11.1
              int ret = verify((uint8_t)pinUvAuthProtocol, paut.data, clientDataHash.data, (uint16_t)clientDataHash.len, pinUvAuthParam.data);
 diff --git a/src/fido/fido.c b/src/fido/fido.c
-index 375938f..f3426bc 100644
+index 375938f..544643b 100644
 --- a/src/fido/fido.c
 +++ b/src/fido/fido.c
 @@ -53,6 +53,17 @@ persistentPinUvAuthToken_t ppaut = { 0 };
@@ -170,11 +170,18 @@ index 375938f..f3426bc 100644
  uint8_t session_pin[32] = { 0 };
  
  const uint8_t fido_aid[] = {
-@@ -520,6 +531,7 @@ extern bool needs_power_cycle;
+@@ -519,7 +530,13 @@ void scan_all(void) {
+ extern bool needs_power_cycle;
  void init_fido(void) {
      fido_object_authorization_session_invalidate();
-     keydev_unlocked = false;
-+    pin_session_open = false;
+-    keydev_unlocked = false;
++    // CTAPHID_INIT runs on every new browser connection. Preserve a verified
++    // PIN session across those connections until its fixed deadline.
++    if (!pin_session_open || (uint32_t)(board_millis() - pin_session_started_ms) >= 600000U) {
++        keydev_unlocked = false;
++        pin_session_open = false;
++        mbedtls_platform_zeroize(session_pin, sizeof(session_pin));
++    }
      scan_all();
      credential_migrate_rp_secure();
  #ifdef ENABLE_OTP_APP
