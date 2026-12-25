@@ -1,12 +1,56 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c79c643..95abb36 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -95,6 +95,9 @@ endif()
+ if(FORCE_BUTTON_WAIT)
+     add_compile_definitions(FORCE_BUTTON_WAIT=1)
+ endif()
++if(PASSKEY_RGB_GPIO)
++    add_compile_definitions(PASSKEY_RGB_GPIO=1)
++endif()
+ 
+ if(ENABLE_OTP_APP OR ENABLE_OATH_APP)
+     set(USB_ITF_CCID 1)
+diff --git a/src/fido/cbor.c b/src/fido/cbor.c
+index 0a0a48c..e7aa2c1 100644
+--- a/src/fido/cbor.c
++++ b/src/fido/cbor.c
+@@ -27,6 +27,7 @@
+ #include "management.h"
+ #include "ctap2_cbor.h"
+ #include "version.h"
++#include "led/led.h"
+ 
+ const bool _btrue = true, _bfalse = false;
+ 
+@@ -114,7 +115,9 @@ void *cbor_thread(void *arg) {
+         const uint8_t *data = (const uint8_t *)cbor_data;
+         size_t len = cbor_len;
+         uint8_t cmd = cbor_cmd;
++        led_set_mode(MODE_PROCESSING);
+         apdu.sw = (uint16_t)cbor_parse(cmd, data, len);
++        led_set_mode(pin_session_open ? MODE_PIN_OPEN : MODE_MOUNTED);
+         if (apdu.sw == 0) {
+             DEBUG_DATA(res_APDU, res_APDU_size);
+         }
 diff --git a/src/fido/cbor_client_pin.c b/src/fido/cbor_client_pin.c
-index 420c089..590321b 100644
+index 420c089..c586df8 100644
 --- a/src/fido/cbor_client_pin.c
 +++ b/src/fido/cbor_client_pin.c
-@@ -121,6 +121,16 @@ static void stopUsingPinUvAuthToken(void) {
+@@ -34,6 +34,7 @@
+ #include "crypto_utils.h"
+ #include "apdu.h"
+ #include "object_authorization.h"
++#include "led/led.h"
+ 
+ uint32_t usage_timer = 0, initial_usage_time_limit = 0;
+ uint32_t max_usage_time_period  = 600 * 1000;
+@@ -121,6 +122,16 @@ static void stopUsingPinUvAuthToken(void) {
      }
  }
  
-+void pin_session_tick(void) {
++static void pin_session_tick(void) {
 +    if (pin_session_open && (uint32_t)(board_millis() - pin_session_started_ms) >= 600000U) {
 +        pin_session_open = false;
 +        keydev_unlocked = false;
@@ -19,7 +63,7 @@ index 420c089..590321b 100644
  bool getUserPresentFlagValue(void) {
      if (paut.in_use != true) {
          paut.user_present = false;
-@@ -296,6 +306,7 @@ static int initialize(void) {
+@@ -296,6 +307,7 @@ static int initialize(void) {
  }
  
  void pin_uv_auth_token_tick(void) {
@@ -27,7 +71,7 @@ index 420c089..590321b 100644
      uint32_t now = board_millis();
      if (usage_timer == 0) {
          return;
-@@ -904,6 +915,9 @@ int cbor_client_pin(const uint8_t *data, size_t len) {
+@@ -904,6 +916,9 @@ int cbor_client_pin(const uint8_t *data, size_t len) {
          CBOR_CHECK(cbor_encode_uint(&mapEncoder, 0x02));
          CBOR_CHECK(cbor_encode_byte_string(&mapEncoder, pinUvAuthToken_enc, 32 + poff));
          needs_power_cycle = false;
@@ -38,16 +82,17 @@ index 420c089..590321b 100644
      else {
          CBOR_ERROR(CTAP2_ERR_INVALID_SUBCOMMAND);
 diff --git a/src/fido/fido.c b/src/fido/fido.c
-index 375938f..605dd19 100644
+index 375938f..f3426bc 100644
 --- a/src/fido/fido.c
 +++ b/src/fido/fido.c
-@@ -53,6 +53,16 @@ persistentPinUvAuthToken_t ppaut = { 0 };
+@@ -53,6 +53,17 @@ persistentPinUvAuthToken_t ppaut = { 0 };
  uint8_t keydev_dec[32];
  bool has_keydev_dec = false;
  bool keydev_unlocked = false;
 +volatile bool pin_session_open = false;
 +volatile uint32_t pin_session_started_ms = 0;
 +
++void picokey_loop_tick(void);
 +void picokey_loop_tick(void) {
 +    // Visual deadline only. The CTAP thread revokes the session before processing
 +    // its next command, avoiding cross-core changes to cryptographic state.
@@ -58,7 +103,7 @@ index 375938f..605dd19 100644
  uint8_t session_pin[32] = { 0 };
  
  const uint8_t fido_aid[] = {
-@@ -520,6 +530,7 @@ extern bool needs_power_cycle;
+@@ -520,6 +531,7 @@ extern bool needs_power_cycle;
  void init_fido(void) {
      fido_object_authorization_session_invalidate();
      keydev_unlocked = false;

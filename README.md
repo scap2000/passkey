@@ -90,3 +90,28 @@ Android: comprobá que el teléfono soporte USB OTG/host y usá un adaptador de 
 ## Seguridad y recuperación
 
 El RP2040 no tiene la protección física de claves de un autenticador comercial: un atacante con acceso a la flash podría extraer secretos, según el propio [README del proyecto](https://github.com/polhenarejos/pico-fido#security-considerations). No habilites Wi-Fi para esta prueba. No retires Microsoft Authenticator ni otros factores. Antes de registrar una cuenta real, conservá un segundo método y códigos de recuperación fuera de la Pico. Si perdés la llave, ingresá con ese método, revocá la credencial perdida y registrá otra. El respaldo bruto de flash no equivale a un método de recuperación probado.
+
+## Variante experimental: indicador de sesión de PIN (sin flashear)
+
+Se compiló una variante para `pico_w` desde el mismo tag v8.0. Está en [`firmware/pico_fido_pico_w_session_v8.0.uf2`](firmware/pico_fido_pico_w_session_v8.0.uf2), SHA-256 `2742e548e8a63850183c3e38c73309ee38ee3e6447345de9cd91e980fba74246`. `picotool info` confirma familia `rp2040` y nombre `pico_fido`; CMake compiló al 100 %. **No fue flasheada ni probada con la Pico real**: el entorno actual no expone el USB (`lsusb: unable to initialize libusb: -99`). El firmware anterior sigue siendo la versión comprobada en Firefox y Brave.
+
+La variante indica verde intermitente al estar cerrada, azul fijo durante diez minutos desde la última verificación correcta del PIN, magenta rápido mientras procesa y amarillo al esperar BOOTSEL. El estado de sesión vuelve a cerrado al vencer los diez minutos y se pierde al desconectar. La presencia física con BOOTSEL sigue requerida. El LED integrado de la Pico W es de un solo color: los colores solo se verán con un LED RGB externo; sin él se verán los distintos patrones de encendido.
+
+**Límite importante:** el indicador azul significa que la Pico verificó un PIN recientemente. FIDO2 entrega tokens de PIN al navegador con reglas propias; este cambio no garantiza que Firefox, Brave o un servicio dejen de pedir el PIN durante los diez minutos. El token CTAP conserva su límite inicial de uso de 30 segundos, tal como requiere el protocolo. No se eliminó ni se eludió la verificación del PIN. La reutilización real debe probarse en cada navegador antes de considerarla funcional.
+
+Para un LED RGB de **cátodo común**, conectá el cátodo a un pin GND de la Pico. Conectá cada color mediante su **propia resistencia de 470 Ω**: rojo a GP16, verde a GP17 y azul a GP18. Usá únicamente 3,3 V de los GPIO; no conectes el LED a 5 V ni unas dos GPIO directamente. Confirmá el patillaje del LED con su ficha técnica, porque el orden de las patas varía. Si se usa un módulo WS2812 o un LED de ánodo común, este cableado y firmware no corresponden. No se conectó ningún LED en esta sesión.
+
+Para reproducir esta compilación, cloná `pico-fido` v8.0 con submódulos y `pico-sdk` 2.2.0 como arriba, y aplicá los parches nuevos en lugar del parche LED anterior:
+
+```bash
+git -C /tmp/pico-fido-v8 apply "$PWD/firmware/pico-w-session-fido.patch"
+git -C /tmp/pico-fido-v8/pico-keys-sdk apply "$PWD/firmware/pico-w-session-sdk.patch"
+cmake -S /tmp/pico-fido-v8 -B /tmp/build-pico-w-session \
+  -DPICO_SDK_PATH=/tmp/pico-sdk -DPICO_BOARD=pico_w -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_OATH_APP=OFF -DENABLE_OTP_APP=OFF -DFORCE_BUTTON_WAIT=ON \
+  -DPASSKEY_RGB_GPIO=ON
+cmake --build /tmp/build-pico-w-session -j 4
+picotool info /tmp/build-pico-w-session/pico_fido.uf2
+```
+
+**Antes de flashear:** hacé un nuevo respaldo cifrado de los 2 MiB de flash de esta Pico, especialmente si ya registraste cuentas reales. El respaldo viejo corresponde al firmware de teclado y no contiene las credenciales FIDO actuales. No uses la segunda Pico. Tras confirmar el respaldo y la identidad de la placa, se puede entrar en BOOTSEL y copiar el UF2; esa operación queda pendiente de autorización y prueba física.

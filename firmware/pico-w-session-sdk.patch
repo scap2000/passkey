@@ -64,18 +64,19 @@ index 087ae85..d3b3a28 100644
  
  led_driver_t led_driver_cyw43 = {
 diff --git a/src/main.c b/src/main.c
-index 7a910ac..c26650e 100644
+index 7a910ac..f143699 100644
 --- a/src/main.c
 +++ b/src/main.c
-@@ -106,6 +106,7 @@ WEAK int picokey_init(void) {
+@@ -106,6 +106,8 @@ WEAK int picokey_init(void) {
  }
  
  void execute_tasks(void);
++void picokey_loop_tick(void);
 +WEAK void picokey_loop_tick(void) {}
  void execute_tasks(void) {
  #if !defined(ENABLE_EMULATION) && !defined(ESP_PLATFORM)
      tud_task(); // tinyusb device task
-@@ -117,6 +118,7 @@ void execute_tasks(void) {
+@@ -117,6 +119,7 @@ void execute_tasks(void) {
      rest_task();
  #endif
      usb_task();
