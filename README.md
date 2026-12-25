@@ -1,0 +1,92 @@
+# Pico W como segundo factor FIDO2: diagnóstico y prueba local
+
+Estado al 25/12/2026: **Pico flasheada y detectada como FIDO HID; registro y autenticación WebAuthn verificados en Firefox**. El registro previo mostró `CAFE:4000 Raspberry Pi Pico HID Keyboard`; luego se identificó la misma placa en BOOTSEL como `2e8a:0003 Raspberry Pi RP2 Boot`. El `picotool` preinstalado v2.1.1 no tenía comandos USB; se descargó v2.3.1 de [pico-sdk-tools](https://github.com/raspberrypi/pico-sdk-tools/releases/tag/v2.3.1-0). El usuario ejecutó `save -a -v` con `sudo`: se guardaron 2.097.152 bytes, verificación de flash `OK`, SHA-256 `1b67de39864e8728553c9e928bf8ce993bf35072810c881b3c514fca891aafb4`, permisos `0600`. El usuario confirmó que la copia cifrada se descifra con el mismo hash; se comprobó su existencia en `~/Pico-Backups/pico-teclado-flash.bin.gpg` y se restringieron permisos a `0600`. Con autorización del usuario se copió el UF2 a `RPI-RP2`. Después `lsusb` muestra `2e8a:10fe Pol Henarejos Pico Key`, y `python-fido2` detecta `/dev/hidraw5` como único FIDO HID. CTAP2 responde como usuario `santiago`, con versiones FIDO 2.0 a 2.3 y protocolos PIN 1/2. Más tarde `clientPin: true` confirmó PIN configurado. La app registró una credencial y la autenticación real elevó su contador de firmas; el servidor registró HTTP 200 en `/register/finish` y `/authenticate/finish`. El usuario confirmó que las pruebas se hicieron en Firefox. Brave está instalado como snap; no se detectaron Chromium/Chrome ni `fido2-token`. La segunda Pico no se tocó.
+
+## 1. Diagnóstico en tu Ubuntu, con solo la Pico elegida
+
+Ejecutá en una terminal local:
+
+```bash
+lsusb
+sudo dmesg -w
+lsblk -o NAME,LABEL,TRAN,MOUNTPOINTS
+command -v fido2-token || true
+command -v chromium || command -v google-chrome || true
+command -v firefox || true
+command -v brave-browser || true
+```
+
+Conectá **solo una** Pico y compará antes/después. En esta Pico se observó `2e8a:0003` y `RPI-RP2`; con Pico FIDO el README oficial documenta `2e8a:10fe`. Otros IDs no prueban por sí solos qué firmware está instalado. No uses `sudo` para abrir el navegador. Si estos comandos muestran una placa distinta o datos importantes, detené el procedimiento de flasheo.
+
+## 2. Firmware y respaldo antes de modificar
+
+El proyecto oficial [pico-fido](https://github.com/polhenarejos/pico-fido) admite RP2040 y documenta PIN y presencia física. Su [release estable v8.0](https://github.com/polhenarejos/pico-fido/releases/tag/v8.0) es el más reciente marcado como `Latest` durante esta revisión. La API oficial enumera `pico_fido_pico-8.0.uf2` y `pico_fido_pico2-8.0.uf2`, pero **ningún UF2 etiquetado específicamente para Pico W**. El fabricante [anunció soporte para Pico W desde v5.8](https://www.picokeys.com/2023/11/21/pico-fido-5-8/). Se compiló el tag oficial v8.0 (`6ffcb81191c7f4e44337e0eaecc788ba6db03b75`) con SDK 2.2.0 y `PICO_BOARD=pico_w`. Se desactivaron OATH y OTP; FIDO HID quedó habilitado, VID/PID `2e8a:10fe`. También se activó `FORCE_BUTTON_WAIT=ON`: el código v8.0 desactiva por defecto la espera de botón hasta su configuración, y este build debe exigir BOOTSEL en cada operación FIDO que pida presencia. La fuente v8.0 requirió una corrección mínima en el submódulo: eliminar el `#ifdef CYW43_WL_GPIO_LED_PIN` alrededor de `#define PHY_LED_DRIVER_CYW43 0x4` en `src/fs/phy.h`, porque `led.c` usa ese identificador en Pico W y el build original fallaba. El UF2 generado está en [`firmware/pico_fido_pico_w_v8.0.uf2`](firmware/pico_fido_pico_w_v8.0.uf2), 1.396.736 bytes, SHA-256 `a29985f51f214973318cd5d013fd0d2f307bf60129b4b6cf03c470076ad369a5`. `picotool info` confirma familia `rp2040` y nombre `pico_fido`. `CYW43_LWIP=0` en los flags de compilación: no se habilitó red Wi-Fi; el chip se usa para el LED. **Aún no está probado en hardware.**
+
+**Respaldo:** BOOTSEL permite leer la flash completa mediante `picotool`, pero no es una exportación segura ni selectiva de credenciales. Puede incluir claves privadas, PIN derivado y otros secretos: guardá el volcado fuera del repositorio, con cifrado y acceso limitado. Si ya hay cuentas asociadas, mantené sus métodos de recuperación activos. Nunca compartas el volcado. Con la Pico actual en BOOTSEL, el siguiente comando **solo lee** flash, pero pide tu contraseña local de `sudo`:
+
+```bash
+sudo /tmp/passkey-backup/picotool/picotool save -a -v /tmp/passkey-backup/pico-teclado-flash.bin -t bin
+sudo chown "$USER:$USER" /tmp/passkey-backup/pico-teclado-flash.bin
+chmod 600 /tmp/passkey-backup/pico-teclado-flash.bin
+sha256sum /tmp/passkey-backup/pico-teclado-flash.bin
+```
+
+El comando se completó y verificó. No compartas el archivo. `/tmp` puede borrarse al reiniciar; trasladá el respaldo a almacenamiento cifrado antes de flashear. Una forma local es `gpg --symmetric --cipher-algo AES256 --output "$HOME/Pico-Backups/pico-teclado-flash.bin.gpg" /tmp/passkey-backup/pico-teclado-flash.bin` después de crear `~/Pico-Backups` con `mkdir -m 700`; verificá con `gpg --decrypt "$HOME/Pico-Backups/pico-teclado-flash.bin.gpg" | sha256sum` y compará con el hash anterior. Ingresá la frase de cifrado solo en el diálogo local y conservála fuera de la Pico. `RPI-RP2` es el cargador, **no** una copia del firmware actual. Copiar un nuevo UF2 puede sobrescribir código y afectar datos; `picotool erase` o un firmware *nuke* los destruye. Ninguna de estas acciones está autorizada todavía.
+
+El flasheo autorizado se completó con `udisksctl mount -b /dev/sdc1`, `cp firmware/pico_fido_pico_w_v8.0.uf2 /run/media/santiago/RPI-RP2/` y `sync`. La Pico se reinició y apareció como `2e8a:10fe`. Para repetirlo en esta misma placa: mantené BOOTSEL al conectar USB, verificá `RPI-RP2`, copiá el UF2 verificado a esa unidad y esperá a que se reinicie. No copies el UF2 a la segunda Pico.
+
+### Compilación reproducible del UF2 preparado
+
+```bash
+git clone --branch v8.0 --depth 1 --recurse-submodules https://github.com/polhenarejos/pico-fido.git /tmp/pico-fido-v8
+git clone --branch 2.2.0 --depth 1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git /tmp/pico-sdk
+git -C /tmp/pico-fido-v8/pico-keys-sdk apply /home/santiago/Projects/passkey/firmware/pico-w-led.patch
+cmake -S /tmp/pico-fido-v8 -B /tmp/build-pico-w \
+  -DPICO_SDK_PATH=/tmp/pico-sdk -DPICO_BOARD=pico_w -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_OATH_APP=OFF -DENABLE_OTP_APP=OFF -DFORCE_BUTTON_WAIT=ON
+cmake --build /tmp/build-pico-w -j 4
+sha256sum /tmp/build-pico-w/pico_fido.uf2
+```
+
+La compilación local usó exactamente esas opciones, aunque las rutas de trabajo fueron `/tmp/passkey-backup/pico-fido-v8`, `/tmp/passkey-backup/pico-sdk` y `/tmp/passkey-backup/build-pico-w`. Los submódulos de dependencias se obtienen durante CMake; el hash del UF2 puede cambiar si esas referencias remotas cambian. El artefacto usado en esta prueba tiene el hash anotado arriba.
+
+## 3. Permisos, PIN y botón
+
+En Ubuntu instalá herramientas con `sudo apt install fido2-tools libfido2-1` si faltan. Primero revisá `ls -l /dev/hidraw*` y `udevadm info -q property -n /dev/hidrawN`; probá `fido2-token -L` como usuario normal. Si falla por permisos, revisá las reglas de `libfido2`/`udev` instaladas antes de agregar una regla para el VID/PID exacto observado. Una regla local mínima para un dispositivo confirmado puede usar `SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="10fe", TAG+="uaccess"`; instalala en `/etc/udev/rules.d/70-pico-fido.rules`, ejecutá `sudo udevadm control --reload-rules`, reconectá y repetí la prueba. Evitá `MODE="0666"`.
+
+El acceso de usuario funciona: `/dev/hidraw5` tiene ACL `user:santiago:rw-`, y `python-fido2` obtuvo `get_info()` sin root. No hizo falta instalar regla udev. El navegador llevó al dispositivo a `clientPin: true`; no se registró ni se mostró el PIN. El script `python3 set_pin.py` queda disponible solo si se repite la prueba con una Pico sin PIN; no cambia un PIN existente. Alternativamente, `fido2-token` de `fido2-tools` permite inspección si se instala. La prueba de este repo pide `userVerification=required` y el servidor comprueba UV. El PIN **no sustituye** la presencia física.
+
+El código v8.0 para RP2040 (`pico-keys-sdk/src/button.c`) lee **BOOTSEL** como botón de presencia durante operación normal. No hace falta pulsador externo para el build preparado. **No desactives el requisito de presencia para pasar las pruebas.** La respuesta del botón sigue pendiente de verificación física tras flashear.
+
+## 4. Aplicación local de prueba
+
+La app usa Flask y la biblioteca mantenida `webauthn`. Guarda la contraseña con hash de Werkzeug; valida desafío, origen, RP ID, firma, contador y UV. La cuenta solo llega a `/private` tras contraseña **y** Pico. Usa credencial no residente para no guardar una cuenta de prueba en la Pico. Se verificó con Flask 3.1.3 y `webauthn` 2.8.0: creación de usuario, primer factor, opciones de registro con UV `required` y `/private` en 403 antes y después de contraseña. Se inició en `127.0.0.1:5000`; `curl` confirmó HTTP 200 en `/` y 403 en `/private`. Falta la prueba con autenticador real. Si el servidor ya no está ejecutándose, iniciá desde Ubuntu local:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python app.py
+```
+
+Abrí `http://localhost:5000` (usá exactamente `localhost`, no `127.0.0.1`). Creá cuenta de prueba con contraseña nueva, ingresá la contraseña, registrá la Pico, cerrá sesión, ingresá otra vez y autenticá con Pico. Abrí `/private`: debe responder 200 solo tras el segundo factor. Repetí sin la Pico: debe permanecer en 403. Repetí en cada navegador instalado, con PIN y el botón físico cuando los solicite. No uses cuentas reales. La base de prueba queda en `instance/demo.db` y está excluida de Git.
+
+## 5. Resultados reales
+
+| Navegador | Detección USB | Registro FIDO2 | Autenticación | PIN/UV | Presencia física | Error/solución |
+|---|---|---|---|---|---|---|
+| Firefox | Sí: Linux `2e8a:10fe` y FIDO HID | Sí: `/register/finish` 200 | Sí: `/authenticate/finish` 200, `/private` 200 y contador de firma incrementado; sin Pico no terminó | Sí: `clientPin: true` y UV exigido/verificado | Sí, inferido por build `FORCE_BUTTON_WAIT=1` y ceremonias completadas | La interfaz anterior no guiaba el orden; se reemplazó por asistente de cuatro pasos |
+| Chromium/Chrome | No instalado aquí | Pendiente | Pendiente | Pendiente | Pendiente | Instalar o comprobar en Ubuntu local |
+| Brave | Sí: Linux `2e8a:10fe` y FIDO HID | Sí: segunda cuenta de prueba, `/register/finish` 200 y segunda credencial en la base | Sí: ingreso nuevo, `/authenticate/finish` 200, `/private` 200; contador de esa credencial llegó a 10 | Sí: UV requerido y verificado; PIN ya activo | Sí, por build `FORCE_BUTTON_WAIT=1` y BOOTSEL pulsado en ambas ceremonias | Sin errores en registro ni ingreso |
+
+Se observó registro y autenticación reales en Firefox. Luego, con el asistente actualizado, el servidor registró un ingreso con contraseña, `/authenticate/finish` HTTP 200 y `/private` HTTP 200; tras cerrar sesión y volver a ingresar, registró otra autenticación HTTP 200. El contador de firma de la primera credencial llegó a 8. En la prueba negativa, el usuario cerró sesión, desconectó la Pico y volvió a ingresar la contraseña: `lsusb` y `python-fido2` mostraron cero llaves FIDO, el servidor recibió `/authenticate/begin` pero ninguna respuesta `/authenticate/finish`, y Firefox siguió pidiendo la Pico. Se había comprobado además que `/private` devuelve 403 tras contraseña sin segundo factor. Después el usuario reconectó la misma Pico y probó Brave: primero ingresó con la cuenta ya registrada; después creó una segunda cuenta de prueba, la registró desde Brave y completó ingreso nuevo. El servidor registró `/register/finish`, `/authenticate/finish` y `/private` con HTTP 200. La base contiene dos credenciales, ambas usadas; el contador de la segunda llegó a 10. El usuario confirmó «Acceso completo» en Brave.
+
+## Windows y Android
+
+Windows: conectá la misma Pico por USB; verificá que aparezca como llave de seguridad en el flujo WebAuthn de Edge/Chrome/Firefox. En un sitio de prueba local, `localhost` debe servirlo el propio Windows o requerir HTTPS válido si la app corre en otra máquina. Probá contraseña y segundo factor, desconexión, PIN y botón antes de usar cuentas reales.
+
+Android: comprobá que el teléfono soporte USB OTG/host y usá un adaptador de datos adecuado. Probá Chrome con un sitio WebAuthn de prueba bajo HTTPS o una app local ejecutada en el propio Android; `localhost` de Ubuntu no es el teléfono. La compatibilidad exacta de CTAP por USB depende de Android, navegador y teléfono, y queda pendiente de prueba real.
+
+## Seguridad y recuperación
+
+El RP2040 no tiene la protección física de claves de un autenticador comercial: un atacante con acceso a la flash podría extraer secretos, según el propio [README del proyecto](https://github.com/polhenarejos/pico-fido#security-considerations). No habilites Wi-Fi para esta prueba. No retires Microsoft Authenticator ni otros factores. Antes de registrar una cuenta real, conservá un segundo método y códigos de recuperación fuera de la Pico. Si perdés la llave, ingresá con ese método, revocá la credencial perdida y registrá otra. El respaldo bruto de flash no equivale a un método de recuperación probado.
