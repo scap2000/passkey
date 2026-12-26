@@ -85,10 +85,23 @@ index 7a910ac..f143699 100644
  #ifdef ENABLE_LVGL_UI
      platform_ui_task();
 diff --git a/src/usb/usb_descriptors.c b/src/usb/usb_descriptors.c
-index 4282295..11aec9d 100644
+index 4282295..feaa5ec 100644
 --- a/src/usb/usb_descriptors.c
 +++ b/src/usb/usb_descriptors.c
-@@ -348,7 +348,7 @@ char *string_desc_itf[5] = {0};
+@@ -31,8 +31,11 @@
+ #define USB_PID   0x10FD
+ #endif
+ 
+-#if defined(PICO_PLATFORM) || defined(ESP_PLATFORM)
++#if defined(USB_ITF_WCID) && (defined(PICO_PLATFORM) || defined(ESP_PLATFORM))
+ #define USB_BCD   0x0210
++#elif defined(PICO_PLATFORM) || defined(ESP_PLATFORM)
++// USB 2.1 hosts may request BOS; the HID-only build has no BOS callback.
++#define USB_BCD   0x0200
+ #else
+ #define USB_BCD   0x0110
+ #endif
+@@ -348,7 +351,7 @@ char *string_desc_itf[5] = {0};
  char const *string_desc_arr [] = {
      (const char[]) { 0x09, 0x04 }, // 0: is supported language is English (0x0409)
      "Pol Henarejos",                     // 1: Manufacturer
